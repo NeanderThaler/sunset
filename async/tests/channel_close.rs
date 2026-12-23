@@ -202,3 +202,41 @@ async fn reply_after_peer_eof() {
     };
     run(&server, &client, shells, authed, opened, body).await;
 }
+
+/// Transfers much more than one window in both directions, so the receivers
+/// have to send window adjustments.
+#[tokio::test]
+async fn data_beyond_initial_window() {
+    const LEN: usize = 20 * sunset::config::DEFAULT_WINDOW;
+
+    let server = SSHServer::new_owned();
+    let client = SSHClient::new_owned();
+    let (shells, mut shell) = unbounded_channel();
+    let (authed, mut authed_rx) = unbounded_channel();
+    let (opened, mut opened_rx) = unbounded_channel();
+
+    let data: Vec<u8> = (0..LEN).map(|i| i as u8).collect();
+
+    let server_session = async {
+        let mut io = server.stdio(shell.recv().await.unwrap()).await.unwrap();
+        assert_eq!(read_to_eof(&mut io).await, data);
+        io.write_all(&data).await.unwrap();
+        io.close_channel().await.unwrap();
+        io.until_closed().await.unwrap();
+    };
+
+    let client_session = async {
+        authed_rx.recv().await.unwrap();
+        let (mut io, _ext) = client.open_session_nopty().await.unwrap();
+        opened_rx.recv().await.unwrap();
+        io.write_all(&data).await.unwrap();
+        io.send_eof().await.unwrap();
+        assert_eq!(read_to_eof(&mut io).await, data);
+        io.until_closed().await.unwrap();
+    };
+
+    let body = async {
+        tokio::join!(server_session, client_session);
+    };
+    run(&server, &client, shells, authed, opened, body).await;
+}
