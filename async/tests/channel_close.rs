@@ -242,7 +242,7 @@ async fn data_beyond_initial_window() {
 }
 
 /// Data that arrives before a channel is taken with stdio() waits for it,
-/// while the connection carries on with other channels.
+/// and progress() keeps working meanwhile.
 #[tokio::test]
 async fn data_before_stdio() {
     let server = SSHServer::new_owned();
